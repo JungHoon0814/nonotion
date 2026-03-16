@@ -1,4 +1,4 @@
-# Team Workspace
+# Nonotion
 
 Next.js 15, NextAuth, Prisma, PostgreSQL 기반의 문서 협업 앱입니다.
 
