@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PageVisibility {
+  PRIVATE
+  SHARED
+  WORKSPACE
+}
+
+enum PageSection {
+  PERSONAL
+  TEAM
+}
+
+enum PageAccessRole {
+  EDITOR
+  VIEWER
+}
+
+enum PageType {
+  NOTE
+  MEETING
+  TASK
+  WIKI
+  PROJECT
+}
+
+enum PageStatus {
+  NONE
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+}
+
+// ─── NextAuth 필수 모델 (OAuth 지원) ───
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+// ─── 앱 모델 ───
+
+model User {
+  id                 String       @id @default(cuid())
+  name               String?
+  email              String       @unique
+  emailVerified DateTime?
+  image              String?
+  password           String?      // OAuth 유저는 비밀번호 없음
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  accounts           Account[]
+  memberships        Membership[]
+  pages              Page[]       @relation("PageCreatedBy")
+  assignedPages      Page[]       @relation("PageAssignee")
+  pageAccesses       PageAccess[] @relation("PageAccessUser")
+  grantedPageAccesses PageAccess[] @relation("PageAccessGrantedBy")
+  workspaceInvitesCreated WorkspaceInvite[] @relation("WorkspaceInviteCreatedBy")
+  workspaceInvitesAccepted WorkspaceInvite[] @relation("WorkspaceInviteAcceptedBy")
+}
+
+model Workspace {
+  id          String       @id @default(cuid())
+  name        String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships Membership[]
+  pages       Page[]
+  invites     WorkspaceInvite[]
+}
+
+model Membership {
+  id          String    @id @default(cuid())
+  role        String    @default("member")
+  userId      String
+  workspaceId String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model WorkspaceInvite {
+  id           String    @id @default(cuid())
+  token        String    @unique
+  role         String    @default("member")
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedById  String
+  invitedBy    User      @relation("WorkspaceInviteCreatedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  acceptedById String?
+  acceptedBy   User?     @relation("WorkspaceInviteAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([workspaceId])
+  @@index([invitedById])
+  @@index([acceptedById])
+  @@index([expiresAt])
+}
+
+model Page {
+  id          String         @id @default(cuid())
+  title       String         @default("제목 없음")
+  icon        String?
+  coverImage  String?
+  section     PageSection?
+  pageType    PageType       @default(NOTE)
+  status      PageStatus     @default(NONE)
+  dueDate     DateTime?
+  assigneeId  String?
+  propertiesVisible Boolean  @default(false)
+  assignee    User?          @relation("PageAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  content     Json           @default("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}")
+  version     Int            @default(1)
+  visibility  PageVisibility @default(PRIVATE)
+  parentId    String?
+  parent      Page?          @relation("PageTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Page[]         @relation("PageTree")
+  sortOrder   Float          @default(0)
+  workspaceId String
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User           @relation("PageCreatedBy", fields: [createdById], references: [id])
+  accesses    PageAccess[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([workspaceId])
+  @@index([parentId])
+  @@index([visibility])
+  @@index([section])
+  @@index([pageType])
+  @@index([status])
+  @@index([assigneeId])
+}
+
+model PageAccess {
+  id          String         @id @default(cuid())
+  pageId      String
+  page        Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User           @relation("PageAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedById String
+  grantedBy   User           @relation("PageAccessGrantedBy", fields: [grantedById], references: [id])
+  role        PageAccessRole
+  createdAt   DateTime       @default(now())
+
+  @@unique([pageId, userId])
+  @@index([userId])
+}
